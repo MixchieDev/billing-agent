@@ -57,8 +57,12 @@ invoice per month from a roster of end‑clients billed by headcount.
   its own *Invoice To* / *Attention* / address / email(s) and can pin a custom **email
   template**. Its **billing model** shapes how the invoice is addressed and consolidated:
   - **DIRECT** — billed straight to the client (the default).
-  - **GLOBE_INNOVE** — consolidated/addressed via the Globe–Innove arrangement.
-  - **RCBC_CONSOLIDATED** — consolidated via RCBC (see the RCBC module, §10).
+  - **PARTNER_BILLED** — *Bill to partner*: the invoice is addressed to the partner (its
+    Invoice To / Attention / address / emails), one invoice per contract; the client appears
+    on the line item only. Used for Sterling Bank of Asia.
+  - **GLOBE_INNOVE** — the same addressing, for the Globe–Innove arrangement.
+  - **RCBC_CONSOLIDATED** — addressed to RCBC and consolidated (see the RCBC module, §10).
+  Every model except DIRECT bills the partner, not the client.
 - **Contract:** a client's **recurring service agreement** — `monthlyFee`, `productType`
   (Accounting / Payroll / Compliance / HR …), its **billing entity** and optional **partner**,
   tax treatment (`vatType`, withholding), and automation switches **`autoApprove`** and

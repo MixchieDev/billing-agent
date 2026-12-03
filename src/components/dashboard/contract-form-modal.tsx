@@ -6,6 +6,7 @@ import { MultiEmailInput } from '@/components/ui/multi-email-input';
 import { parseEmails, joinEmails } from '@/lib/utils';
 import { useProductTypes } from '@/lib/hooks/use-api';
 import { partnersForEntity, defaultPartnerFor, type PartnerOption } from '@/lib/partner-options';
+import { billingModelLabel } from '@/lib/billing-model';
 
 type Partner = PartnerOption;
 
@@ -306,7 +307,7 @@ export function ContractFormModal({
             >
               <option value="">Select Partner...</option>
               {filteredPartners.map(p => (
-                <option key={p.code} value={p.code}>{p.name} ({p.billingModel})</option>
+                <option key={p.code} value={p.code}>{p.name} — {billingModelLabel(p.billingModel)}</option>
               ))}
             </select>
           </div>

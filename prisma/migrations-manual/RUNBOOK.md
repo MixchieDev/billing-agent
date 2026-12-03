@@ -298,3 +298,35 @@ Rollback:
 ALTER TABLE "User" DROP COLUMN IF EXISTS "onboardingWalkthroughAt";
 ALTER TABLE "User" DROP COLUMN IF EXISTS "onboardingCompletedAt";
 ```
+
+---
+
+# Migration 008 — "Bill to partner" billing model
+
+Adds the value `PARTNER_BILLED` to the `BillingModel` enum. A partner on this
+model is addressed exactly like Globe: the invoice's Bill To, Attention,
+address and recipients come from the partner record and the client appears on
+the line item only. It exists so a partner such as Sterling Bank of Asia can be
+billed under its own name without being labelled "Globe Innove".
+
+No table or data changes. Nothing moves to the new model by itself — an admin
+switches the partner on the Partners page afterwards.
+
+**Run before deploying the code.** The Partners page offers the new value, and
+Prisma rejects a value the database does not know.
+
+```bash
+psql "$DIRECT_URL" -f prisma/migrations-manual/008-partner-billed-model.sql
+DATABASE_URL="$DIRECT_URL" npx tsx prisma/migrations-manual/check-migration.ts
+```
+
+No psql? Paste the file into the Supabase SQL editor. No `prisma db push`
+needed.
+
+Afterwards, on the Partners page: open **Sterling Bank of Asia (SBA)**, set
+*Billing Model* to **Bill to partner**, check *Invoice To*, *Attention*, the
+address (currently blank) and the recipient list, and save. Invoices generated
+from then on carry the bank's name; invoices already issued are unchanged.
+
+Rollback: Postgres cannot drop an enum value. Set any partner using it back to
+`DIRECT` and leave the value in place; it is harmless unused.

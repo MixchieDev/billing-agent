@@ -12,7 +12,8 @@ const need = {
   enums: ['PdcStatus','PtpStatus','ReviewFlag','Wht2307Status','RenewalOutcome','WorklistStatus'],
   // Values added to EXISTING enums — easy to miss, since the type is present
   // either way. Checked as [type, value].
-  enumValues: [['InvoiceStatus','PARTIALLY_PAID'], ['NotificationType','CONTRACT_RENEWAL']],
+  enumValues: [['InvoiceStatus','PARTIALLY_PAID'], ['NotificationType','CONTRACT_RENEWAL'],
+    ['BillingModel','PARTNER_BILLED']],
 };
 (async () => {
   const p = new PrismaClient();
