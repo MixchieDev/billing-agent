@@ -2,6 +2,7 @@ import prisma from './prisma';
 import { calculateBilling, getBillingEntity, generateBillingNo } from './utils';
 import { BillingModel, InvoiceStatus, ContractStatus, VatType, BillingFrequency } from '@/generated/prisma';
 import { getProductTypes } from './settings';
+import { billsToPartner, partnerBillTo } from './billing-model';
 
 // Map contract paymentPlan string to BillingFrequency enum
 function mapPaymentPlanToFrequency(paymentPlan: string | null | undefined): BillingFrequency {
@@ -196,18 +197,10 @@ export async function createInvoiceFromContract(params: CreateInvoiceParams) {
   let customerAddress = '';
   let customerEmails = contract.emails || contract.email;
 
-  if (contract.partner) {
-    if (contract.partner.billingModel === BillingModel.GLOBE_INNOVE) {
-      customerName = contract.partner.invoiceTo || 'INNOVE COMMUNICATIONS INC.';
-      attention = contract.partner.attention;
-      customerAddress = contract.partner.address || '';
-      customerEmails = contract.partner.emails || contract.partner.email;
-    } else if (contract.partner.billingModel === BillingModel.RCBC_CONSOLIDATED) {
-      customerName = contract.partner.invoiceTo || 'RIZAL COMMERCIAL BANKING CORPORATION';
-      attention = contract.partner.attention;
-      customerAddress = contract.partner.address || '';
-      customerEmails = contract.partner.emails || contract.partner.email;
-    }
+  // Any non-DIRECT model (Globe, RCBC, Bill to partner) addresses the invoice
+  // to the partner; the client's name stays on the line item only.
+  if (contract.partner && billsToPartner(contract.partner.billingModel)) {
+    ({ customerName, attention, customerAddress, customerEmails } = partnerBillTo(contract.partner));
   }
 
   // Legacy single field mirrors the first address in the list.

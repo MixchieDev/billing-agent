@@ -721,6 +721,8 @@ enum BillingModel {
   DIRECT
   GLOBE_INNOVE
   RCBC_CONSOLIDATED
+  /// Addressed to the partner (its Invoice To / Attention / address / emails), one invoice per contract — like Globe.
+  PARTNER_BILLED
 }
 
 /// What happened at the end of one contract term.

@@ -8,6 +8,7 @@ import {
   checkExistingInvoiceForPeriod,
 } from './scheduled-billing-service';
 import { getVatRate, getProductTypes } from './settings';
+import { billsToPartner, partnerBillTo } from './billing-model';
 import { format } from 'date-fns';
 
 // ==================== TYPES ====================
@@ -126,13 +127,13 @@ export async function generateInvoice(
       partnerId = contract.partnerId;
       billingModel = contract.partner.billingModel;
 
-      if (contract.partner.billingModel === BillingModel.GLOBE_INNOVE ||
-          contract.partner.billingModel === BillingModel.RCBC_CONSOLIDATED) {
-        customerName = contract.partner.invoiceTo || contract.companyName;
-        attention = contract.partner.attention;
-        customerAddress = contract.partner.address;
-        // Use emails field if available, fallback to email
-        customerEmails = contract.partner.emails || contract.partner.email;
+      if (billsToPartner(contract.partner.billingModel)) {
+        // Globe, RCBC, Bill to partner: the partner is the Bill To, never the client.
+        const to = partnerBillTo(contract.partner);
+        customerName = to.customerName;
+        attention = to.attention;
+        customerAddress = to.customerAddress;
+        customerEmails = to.customerEmails;
         customerEmail = customerEmails?.split(',')[0]?.trim() || null;
       } else {
         customerName = contract.companyName;

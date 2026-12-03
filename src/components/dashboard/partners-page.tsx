@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { RefreshCw, Edit, Building2, Mail, MapPin, User, FileText, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { BILLING_MODELS, billingModelLabel } from '@/lib/billing-model';
 
 interface EmailTemplate {
   id: string;
@@ -179,18 +180,7 @@ export function PartnersPage({ initialData }: PartnersPageProps = {}) {
     }
   };
 
-  const getBillingModelLabel = (model: string) => {
-    switch (model) {
-      case 'DIRECT':
-        return 'Direct';
-      case 'GLOBE_INNOVE':
-        return 'Globe Innove';
-      case 'RCBC_CONSOLIDATED':
-        return 'RCBC Consolidated';
-      default:
-        return model;
-    }
-  };
+  const getBillingModelLabel = billingModelLabel;
 
   if (loading && partners.length === 0) {
     return (
@@ -444,10 +434,15 @@ export function PartnersPage({ initialData }: PartnersPageProps = {}) {
                   }
                   className="mt-1 block w-full rounded-md border border-border px-3 py-2 shadow-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring"
                 >
-                  <option value="DIRECT">Direct</option>
-                  <option value="GLOBE_INNOVE">Globe Innove</option>
-                  <option value="RCBC_CONSOLIDATED">RCBC Consolidated</option>
+                  {BILLING_MODELS.map((m) => (
+                    <option key={m} value={m}>{billingModelLabel(m)}</option>
+                  ))}
                 </select>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {editingPartner.billingModel === 'DIRECT'
+                    ? 'Invoices are addressed to each client.'
+                    : 'Invoices are addressed to this partner — its Invoice To, Attention, address and emails above. The client appears on the line item only.'}
+                </p>
               </div>
 
               <div className="rounded-md border border-border p-3">

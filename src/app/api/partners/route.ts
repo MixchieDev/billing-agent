@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { BILLING_MODELS } from '@/lib/billing-model';
 
 /** Codes end up in CSV exports and contract imports, so keep them plain. */
 const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 _-]{1,19}$/;
-const BILLING_MODELS = ['DIRECT', 'GLOBE_INNOVE', 'RCBC_CONSOLIDATED'] as const;
 
 export async function GET(request: NextRequest) {
   try {

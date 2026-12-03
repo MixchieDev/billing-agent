@@ -66,7 +66,8 @@ export async function GET(request: NextRequest) {
       // Use stored product type, fallback to first line item description
       const productType = invoice.productType || invoice.lineItems[0]?.description || 'ACCOUNTING';
 
-      // Determine customer code based on billing model
+      // Determine customer code based on billing model. For PARTNER_BILLED the
+      // stored customerName already is the partner's Invoice To, so it stands.
       let customerCode = invoice.customerName;
       if (invoice.billingModel === 'GLOBE_INNOVE') {
         customerCode = 'INNOVE COMMUNICATIONS INC.';
