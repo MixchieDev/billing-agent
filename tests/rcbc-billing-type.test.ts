@@ -1,7 +1,8 @@
 /**
  * Two RCBC rosters, same fee rule, separate uploads and invoices. The rules
  * here decide which roster a request means, how its invoice lines read, and
- * why last year's untyped invoices still count as Payroll Service.
+ * why an untyped old invoice still counts as the original roster — which is
+ * Payroll SUBSCRIPTION, the one the team had been uploading all along.
  */
 import {
   RCBC_BILLING_TYPES,
@@ -14,11 +15,11 @@ import {
 } from '@/lib/rcbc-billing-type';
 
 describe('parseRcbcBillingType', () => {
-  it('treats a missing type as the original roster, so old callers keep working', () => {
-    expect(parseRcbcBillingType(undefined)).toBe('PAYROLL_SERVICE');
-    expect(parseRcbcBillingType(null)).toBe('PAYROLL_SERVICE');
-    expect(parseRcbcBillingType('')).toBe('PAYROLL_SERVICE');
-    expect(DEFAULT_RCBC_BILLING_TYPE).toBe('PAYROLL_SERVICE');
+  it('treats a missing type as the original roster (Payroll Subscription), so old callers keep working', () => {
+    expect(DEFAULT_RCBC_BILLING_TYPE).toBe('PAYROLL_SUBSCRIPTION');
+    expect(parseRcbcBillingType(undefined)).toBe('PAYROLL_SUBSCRIPTION');
+    expect(parseRcbcBillingType(null)).toBe('PAYROLL_SUBSCRIPTION');
+    expect(parseRcbcBillingType('')).toBe('PAYROLL_SUBSCRIPTION');
   });
 
   it('accepts both rosters', () => {
@@ -34,10 +35,10 @@ describe('parseRcbcBillingType', () => {
 });
 
 describe('labels and line descriptions', () => {
-  it('names the rosters the way the team says them', () => {
+  it('names the rosters the way the team says them, original roster first', () => {
+    expect(RCBC_BILLING_TYPES).toEqual(['PAYROLL_SUBSCRIPTION', 'PAYROLL_SERVICE']);
     expect(rcbcBillingTypeLabel('PAYROLL_SERVICE')).toBe('Payroll Service');
     expect(rcbcBillingTypeLabel('PAYROLL_SUBSCRIPTION')).toBe('Payroll Subscription');
-    expect(RCBC_BILLING_TYPES).toHaveLength(2);
   });
 
   it('keeps the invoice line as short as it always was, on both rosters', () => {
@@ -48,13 +49,13 @@ describe('labels and line descriptions', () => {
 });
 
 describe('rcbcInvoiceTypeWhere — the already-invoiced check', () => {
-  it('lets Payroll Service match the untyped invoices issued before the split', () => {
-    expect(rcbcInvoiceTypeWhere('PAYROLL_SERVICE')).toEqual({
-      OR: [{ rcbcBillingType: null }, { rcbcBillingType: 'PAYROLL_SERVICE' }],
+  it('lets the original roster match any untyped invoice issued before the split', () => {
+    expect(rcbcInvoiceTypeWhere('PAYROLL_SUBSCRIPTION')).toEqual({
+      OR: [{ rcbcBillingType: null }, { rcbcBillingType: 'PAYROLL_SUBSCRIPTION' }],
     });
   });
 
-  it('keeps Payroll Subscription to its own invoices, so the service invoice never blocks it', () => {
-    expect(rcbcInvoiceTypeWhere('PAYROLL_SUBSCRIPTION')).toEqual({ rcbcBillingType: 'PAYROLL_SUBSCRIPTION' });
+  it('keeps the new roster to its own invoices, so history never blocks its first invoice', () => {
+    expect(rcbcInvoiceTypeWhere('PAYROLL_SERVICE')).toEqual({ rcbcBillingType: 'PAYROLL_SERVICE' });
   });
 });

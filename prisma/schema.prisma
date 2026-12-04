@@ -281,8 +281,8 @@ model Invoice {
   paymentReference      String?
   billingModel          BillingModel           @default(DIRECT)
   isConsolidated        Boolean                @default(false)
-  /// Which RCBC roster a consolidated invoice was built from. Null on invoices
-  /// issued before the split, which were all Payroll Service.
+  /// Which RCBC roster a consolidated invoice was built from. Invoices issued
+  /// before the split were all Payroll Subscription (stamped by migration 010).
   rcbcBillingType       RcbcBillingType?
   remarks               String?
   preparedBy            String?
@@ -387,6 +387,7 @@ model InvoiceAttachment {
 
 /// Which RCBC roster a row belongs to. Both bill headcount × rate; each gets
 /// its own upload and its own consolidated invoice every month.
+/// PAYROLL_SUBSCRIPTION is the roster that existed before the split.
 enum RcbcBillingType {
   PAYROLL_SERVICE
   PAYROLL_SUBSCRIPTION
@@ -401,7 +402,7 @@ model RcbcEndClient {
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
   ratePerEmployee Decimal         @default(0) @db.Decimal(20, 10)
-  billingType     RcbcBillingType @default(PAYROLL_SERVICE)
+  billingType     RcbcBillingType @default(PAYROLL_SUBSCRIPTION)
 
   @@unique([name, month, billingType])
 }
