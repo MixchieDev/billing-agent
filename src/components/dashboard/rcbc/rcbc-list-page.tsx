@@ -35,6 +35,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
+import { RCBC_BILLING_TYPES, DEFAULT_RCBC_BILLING_TYPE, rcbcBillingTypeLabel, type RcbcBillingTypeCode } from '@/lib/rcbc-billing-type';
 
 interface RcbcClient {
   id: string;
@@ -43,11 +44,13 @@ interface RcbcClient {
   ratePerEmployee: number;
   month: string;
   isActive: boolean;
+  billingType: string;
 }
 
 interface RcbcSummary {
   month: string;
   monthLabel: string;
+  billingTypeLabel: string;
   totalClients: number;
   totalEmployees: number;
   serviceFee: number;
@@ -66,6 +69,11 @@ export function RcbcListPage() {
 
   // Tab state
   const [activeTab, setActiveTab] = useState<'master' | 'billing'>('master');
+
+  // Which roster the whole page acts on: the list, the upload, Delete All,
+  // Add Client and Generate Invoice all follow it.
+  const [billingType, setBillingType] = useState<RcbcBillingTypeCode>(DEFAULT_RCBC_BILLING_TYPE);
+  const typeLabel = rcbcBillingTypeLabel(billingType);
 
   // Filter state
   const [selectedMonth, setSelectedMonth] = useState<string>('');
@@ -87,8 +95,9 @@ export function RcbcListPage() {
 
       const params = new URLSearchParams();
       if (selectedMonth) params.set('month', selectedMonth);
+      params.set('type', billingType);
 
-      const url = `/api/rcbc/clients${params.toString() ? `?${params.toString()}` : ''}`;
+      const url = `/api/rcbc/clients?${params.toString()}`;
       const response = await fetch(url);
       if (!response.ok) throw new Error('Failed to fetch RCBC clients');
 
@@ -100,11 +109,11 @@ export function RcbcListPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedMonth]);
+  }, [selectedMonth, billingType]);
 
-  const fetchAvailableMonths = async () => {
+  const fetchAvailableMonths = useCallback(async () => {
     try {
-      const response = await fetch('/api/rcbc/summary');
+      const response = await fetch(`/api/rcbc/summary?type=${billingType}`);
       if (response.ok) {
         const data = await response.json();
         setAvailableMonths(data.months || []);
@@ -118,13 +127,13 @@ export function RcbcListPage() {
     } catch (err) {
       console.error('Error fetching available months:', err);
     }
-  };
+  }, [billingType]);
 
   const fetchSummary = useCallback(async () => {
     if (!selectedMonth) return;
 
     try {
-      const response = await fetch(`/api/rcbc/summary?month=${selectedMonth}`);
+      const response = await fetch(`/api/rcbc/summary?month=${selectedMonth}&type=${billingType}`);
       if (response.ok) {
         const data = await response.json();
         setSummary(data);
@@ -135,11 +144,11 @@ export function RcbcListPage() {
       console.error('Error fetching summary:', err);
       setSummary(null);
     }
-  }, [selectedMonth]);
+  }, [selectedMonth, billingType]);
 
   useEffect(() => {
     fetchAvailableMonths();
-  }, []);
+  }, [fetchAvailableMonths]);
 
   useEffect(() => {
     fetchClients();
@@ -183,7 +192,7 @@ export function RcbcListPage() {
 
     setIsDeletingAll(true);
     try {
-      const response = await fetch(`/api/rcbc/clients?month=${selectedMonth}`, {
+      const response = await fetch(`/api/rcbc/clients?month=${selectedMonth}&type=${billingType}`, {
         method: 'DELETE',
       });
 
@@ -207,7 +216,7 @@ export function RcbcListPage() {
   const handleGenerateInvoice = async () => {
     if (!selectedMonth || !summary) return;
 
-    if (!confirm(`Generate RCBC invoice for ${summary.monthLabel}? This will create a consolidated invoice for ${summary.totalClients} clients.`)) {
+    if (!confirm(`Generate the RCBC ${typeLabel} invoice for ${summary.monthLabel}? This will create one consolidated invoice for ${summary.totalClients} clients on this roster.`)) {
       return;
     }
 
@@ -216,7 +225,7 @@ export function RcbcListPage() {
       const response = await fetch('/api/rcbc/generate-invoice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ month: selectedMonth }),
+        body: JSON.stringify({ month: selectedMonth, type: billingType }),
       });
 
       const data = await response.json();
@@ -225,7 +234,7 @@ export function RcbcListPage() {
         throw new Error(data.error || 'Failed to generate invoice');
       }
 
-      alert(`Invoice generated successfully! Check the Pending Approval page.`);
+      alert(`${typeLabel} invoice generated. Check the Pending Approval page.`);
     } catch (err: any) {
       alert(`Error: ${err.message}`);
     } finally {
@@ -254,14 +263,31 @@ export function RcbcListPage() {
 
   return (
     <div className="flex flex-col">
-      <Header title="RCBC Management" subtitle="Manage RCBC end-clients and consolidated billing" />
+      <Header title="RCBC Management" subtitle="Two rosters, two consolidated invoices a month: Payroll Service and Payroll Subscription" />
 
       <div className="flex-1 space-y-6 p-6">
+        {/* Roster switch — everything below acts on the chosen roster */}
+        <div className="inline-flex rounded-md border bg-card p-1" role="tablist" aria-label="RCBC roster">
+          {RCBC_BILLING_TYPES.map((t) => (
+            <button
+              key={t}
+              role="tab"
+              aria-selected={billingType === t}
+              onClick={() => setBillingType(t)}
+              className={`rounded px-4 py-1.5 text-sm font-medium transition-colors ${
+                billingType === t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {rcbcBillingTypeLabel(t)}
+            </button>
+          ))}
+        </div>
+
         {/* Actions bar */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-semibold">
-              RCBC End-Clients
+              {typeLabel} End-Clients
               {loading && <Loader2 className="ml-2 inline h-4 w-4 animate-spin" />}
             </h2>
             <span className="text-sm text-muted-foreground">
@@ -353,7 +379,7 @@ export function RcbcListPage() {
                 {clients.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                      No RCBC clients found for this month
+                      No {typeLabel} clients for this month. Import the file for this roster or add a client.
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -436,7 +462,7 @@ export function RcbcListPage() {
 
                 {/* Billing Breakdown */}
                 <div className="bg-card rounded-lg border p-6">
-                  <h3 className="text-lg font-semibold mb-4">Billing Summary for {summary.monthLabel}</h3>
+                  <h3 className="text-lg font-semibold mb-4">{summary.billingTypeLabel} billing for {summary.monthLabel}</h3>
 
                   <div className="space-y-3">
                     <div className="flex justify-between py-2 border-b">
@@ -476,7 +502,7 @@ export function RcbcListPage() {
                       ) : (
                         <>
                           <FileText className="mr-2 h-5 w-5" />
-                          Generate RCBC Invoice for {summary.monthLabel}
+                          Generate {typeLabel} Invoice for {summary.monthLabel}
                         </>
                       )}
                     </Button>
@@ -486,7 +512,7 @@ export function RcbcListPage() {
             ) : (
               <div className="text-center py-12 text-muted-foreground">
                 <FileText className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-                <p>No billing data available for the selected month.</p>
+                <p>No {typeLabel} data for the selected month.</p>
                 <p className="mt-2">
                   <button
                     onClick={handleNewClient}
@@ -515,6 +541,7 @@ export function RcbcListPage() {
         }}
         client={selectedClient}
         defaultMonth={selectedMonth}
+        billingType={billingType}
       />
 
       {/* CSV Import Modal — only mount when open so dynamic chunk loads on demand */}
@@ -528,7 +555,8 @@ export function RcbcListPage() {
           fetchAvailableMonths();
         }}
         importType="rcbc-clients"
-        title="Import RCBC Clients"
+        title={`Import ${typeLabel} Clients`}
+        extraFields={{ billingType }}
       />
       )}
 
@@ -554,11 +582,11 @@ export function RcbcListPage() {
               <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
                 <AlertTriangle className="h-5 w-5 text-red-600" />
               </div>
-              <h3 className="text-lg font-semibold text-foreground">Delete All Clients</h3>
+              <h3 className="text-lg font-semibold text-foreground">Delete All {typeLabel} Clients</h3>
             </div>
             <p className="text-muted-foreground mb-2">
-              Are you sure you want to delete <strong>all {clients.length} RCBC client(s)</strong> for{' '}
-              <strong>{formatMonth(selectedMonth)}</strong>?
+              Are you sure you want to delete <strong>all {clients.length} {typeLabel} client(s)</strong> for{' '}
+              <strong>{formatMonth(selectedMonth)}</strong>? The other roster is not touched.
             </p>
             <p className="text-red-600 text-sm mb-6">
               This action cannot be undone.

@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { generateRcbcInvoice } from '@/lib/rcbc-billing';
+import { parseRcbcBillingType, rcbcBillingTypeLabel } from '@/lib/rcbc-billing-type';
 
-// POST - Generate RCBC consolidated invoice for a month
+// POST - Generate the consolidated RCBC invoice for one roster in one month.
+// Body: { month: 'YYYY-MM', type?: 'PAYROLL_SERVICE' | 'PAYROLL_SUBSCRIPTION' }
 export async function POST(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
@@ -25,7 +27,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await generateRcbcInvoice(body.month, session.user.id);
+    const billingType = parseRcbcBillingType(body.type);
+    if (!billingType) {
+      return NextResponse.json({ error: 'Unknown RCBC billing type' }, { status: 400 });
+    }
+
+    const result = await generateRcbcInvoice(body.month, session.user.id, billingType);
 
     if (!result.success) {
       return NextResponse.json(
@@ -36,7 +43,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `RCBC invoice generated successfully`,
+      message: `RCBC ${rcbcBillingTypeLabel(billingType)} invoice generated successfully`,
       invoiceId: result.invoiceId,
     });
   } catch (error) {

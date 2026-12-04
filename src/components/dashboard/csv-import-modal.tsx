@@ -72,6 +72,8 @@ interface CSVImportModalProps {
   onImportComplete: () => void;
   importType: 'contracts' | 'rcbc-clients';
   title: string;
+  /** Extra form fields posted with the file, e.g. which RCBC roster it feeds. */
+  extraFields?: Record<string, string>;
 }
 
 // ==================== COMPONENT ====================
@@ -82,6 +84,7 @@ export function CSVImportModal({
   onImportComplete,
   importType,
   title,
+  extraFields,
 }: CSVImportModalProps) {
   const [file, setFile] = useState<File | null>(null);
   const [step, setStep] = useState<ModalStep>('upload');
@@ -276,6 +279,7 @@ export function CSVImportModal({
     try {
       const formData = new FormData();
       formData.append('file', file);
+      for (const [k, v] of Object.entries(extraFields ?? {})) formData.append(k, v);
 
       const endpoint = importType === 'contracts'
         ? '/api/import/contracts?mode=import'

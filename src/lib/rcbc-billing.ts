@@ -1,10 +1,19 @@
 import prisma from './prisma';
 import { calculateBilling, generateBillingNo } from './utils';
 import { BillingModel, InvoiceStatus, VatType, BillingFrequency } from '@/generated/prisma';
+import {
+  DEFAULT_RCBC_BILLING_TYPE,
+  rcbcBillingTypeLabel,
+  rcbcInvoiceTypeWhere,
+  rcbcLineDescription,
+  type RcbcBillingTypeCode,
+} from './rcbc-billing-type';
 
 export interface RcbcMonthSummary {
   month: Date;
   monthLabel: string;
+  billingType: RcbcBillingTypeCode;
+  billingTypeLabel: string;
   totalClients: number;
   totalEmployees: number;
   serviceFee: number;
@@ -21,20 +30,25 @@ export interface RcbcMonthSummary {
   }[];
 }
 
-// Get RCBC billing summary for a specific month
-export async function getRcbcMonthSummary(monthStr: string): Promise<RcbcMonthSummary | null> {
-  // Parse YYYY-MM to date range
+function monthRange(monthStr: string) {
   const [year, month] = monthStr.split('-').map(Number);
-  const startOfMonth = new Date(year, month - 1, 1);
-  const endOfMonth = new Date(year, month, 0, 23, 59, 59);
+  return {
+    startOfMonth: new Date(year, month - 1, 1),
+    endOfMonth: new Date(year, month, 0, 23, 59, 59),
+  };
+}
 
-  // Fetch all active RCBC end-clients for this month
+// Get the RCBC billing summary for one roster in one month
+export async function getRcbcMonthSummary(
+  monthStr: string,
+  billingType: RcbcBillingTypeCode = DEFAULT_RCBC_BILLING_TYPE,
+): Promise<RcbcMonthSummary | null> {
+  const { startOfMonth, endOfMonth } = monthRange(monthStr);
+
   const clients = await prisma.rcbcEndClient.findMany({
     where: {
-      month: {
-        gte: startOfMonth,
-        lte: endOfMonth,
-      },
+      month: { gte: startOfMonth, lte: endOfMonth },
+      billingType,
       isActive: true,
     },
     orderBy: { name: 'asc' },
@@ -44,7 +58,6 @@ export async function getRcbcMonthSummary(monthStr: string): Promise<RcbcMonthSu
     return null;
   }
 
-  // Calculate totals
   let totalEmployees = 0;
   let totalServiceFee = 0;
 
@@ -63,15 +76,16 @@ export async function getRcbcMonthSummary(monthStr: string): Promise<RcbcMonthSu
     };
   });
 
-  // Calculate billing amounts (VAT-exclusive, with withholding)
+  // VAT-exclusive, with withholding
   const calculation = calculateBilling(totalServiceFee, false, true, true);
 
-  // Format month label
   const monthLabel = startOfMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
   return {
     month: startOfMonth,
     monthLabel,
+    billingType,
+    billingTypeLabel: rcbcBillingTypeLabel(billingType),
     totalClients: clients.length,
     totalEmployees,
     serviceFee: calculation.serviceFee,
@@ -83,9 +97,12 @@ export async function getRcbcMonthSummary(monthStr: string): Promise<RcbcMonthSu
   };
 }
 
-// Get available months that have RCBC clients
-export async function getRcbcAvailableMonths(): Promise<string[]> {
+// Months that have rows on the given roster, newest first
+export async function getRcbcAvailableMonths(
+  billingType: RcbcBillingTypeCode = DEFAULT_RCBC_BILLING_TYPE,
+): Promise<string[]> {
   const clients = await prisma.rcbcEndClient.findMany({
+    where: { billingType },
     select: { month: true },
     distinct: ['month'],
     orderBy: { month: 'desc' },
@@ -97,47 +114,46 @@ export async function getRcbcAvailableMonths(): Promise<string[]> {
   });
 }
 
-// Generate consolidated RCBC invoice for a month
-export async function generateRcbcInvoice(monthStr: string, userId: string): Promise<{
+// Generate the consolidated RCBC invoice for one roster in one month
+export async function generateRcbcInvoice(
+  monthStr: string,
+  userId: string,
+  billingType: RcbcBillingTypeCode = DEFAULT_RCBC_BILLING_TYPE,
+): Promise<{
   success: boolean;
   invoiceId?: string;
   error?: string;
 }> {
-  // Get month summary
-  const summary = await getRcbcMonthSummary(monthStr);
+  const summary = await getRcbcMonthSummary(monthStr, billingType);
+  const typeLabel = rcbcBillingTypeLabel(billingType);
 
   if (!summary || summary.clients.length === 0) {
     return {
       success: false,
-      error: `No active RCBC clients found for ${monthStr}`,
+      error: `No active RCBC ${typeLabel} clients found for ${monthStr}`,
     };
   }
 
-  // Check if invoice already exists for this month (excluding cancelled and rejected)
+  // One invoice per roster per month. The other roster's invoice for the same
+  // month does not count — two RCBC invoices a month is the normal outcome.
   const existingInvoice = await prisma.invoice.findFirst({
     where: {
       billingModel: BillingModel.RCBC_CONSOLIDATED,
       isConsolidated: true,
-      periodStart: {
-        gte: summary.month,
-      },
-      periodEnd: {
-        lte: new Date(summary.month.getFullYear(), summary.month.getMonth() + 1, 0),
-      },
-      status: {
-        notIn: [InvoiceStatus.CANCELLED, InvoiceStatus.REJECTED, InvoiceStatus.VOID],
-      },
+      ...rcbcInvoiceTypeWhere(billingType),
+      periodStart: { gte: summary.month },
+      periodEnd: { lte: new Date(summary.month.getFullYear(), summary.month.getMonth() + 1, 0) },
+      status: { notIn: [InvoiceStatus.CANCELLED, InvoiceStatus.REJECTED, InvoiceStatus.VOID] },
     },
   });
 
   if (existingInvoice) {
     return {
       success: false,
-      error: `An invoice already exists for ${summary.monthLabel}. Invoice #${existingInvoice.billingNo}`,
+      error: `A ${typeLabel} invoice already exists for ${summary.monthLabel}. Invoice #${existingInvoice.billingNo}`,
     };
   }
 
-  // Get RCBC partner
   const rcbcPartner = await prisma.partner.findUnique({
     where: { code: 'RCBC' },
     include: { company: true },
@@ -150,25 +166,21 @@ export async function generateRcbcInvoice(monthStr: string, userId: string): Pro
     };
   }
 
-  // Get company (YOWI by default for RCBC)
   const company = rcbcPartner.company;
 
-  // Generate billing number
   const billingNo = generateBillingNo(
     company.invoicePrefix || 'INV',
     company.nextInvoiceNo
   );
 
-  // Period dates
   const periodStart = summary.month;
   const periodEnd = new Date(summary.month.getFullYear(), summary.month.getMonth() + 1, 0);
 
-  // Create invoice with line items
   const invoice = await prisma.invoice.create({
     data: {
       billingNo,
       companyId: company.id,
-      partnerId: rcbcPartner.id, // Link to partner for traceability
+      partnerId: rcbcPartner.id,
       customerName: rcbcPartner.invoiceTo || 'RIZAL COMMERCIAL BANKING CORPORATION',
       attention: rcbcPartner.attention,
       customerAddress: rcbcPartner.address,
@@ -176,8 +188,11 @@ export async function generateRcbcInvoice(monthStr: string, userId: string): Pro
       // mirrors the first address.
       customerEmail: (rcbcPartner.emails || rcbcPartner.email)?.split(',')[0]?.trim() || null,
       customerEmails: rcbcPartner.emails || rcbcPartner.email,
+      // Both rosters are payroll work; the YTO export reads this as the product.
+      productType: 'PAYROLL',
+      rcbcBillingType: billingType,
       statementDate: new Date(),
-      dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days from now
+      dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       periodStart,
       periodEnd,
       periodDescription: `for the month of ${summary.monthLabel}`,
@@ -199,10 +214,10 @@ export async function generateRcbcInvoice(monthStr: string, userId: string): Pro
       // automatic "your account will be set to read-only" letter. The switch
       // lives on the partner; someone can still send a reminder by hand.
       followUpEnabled: rcbcPartner.followUpEnabled,
-      remarks: `Consolidated billing for ${summary.totalClients} RCBC end-clients`,
+      remarks: `Consolidated ${typeLabel} billing for ${summary.totalClients} RCBC end-clients`,
       lineItems: {
         create: summary.clients.map((client, index) => ({
-          description: `Payroll - ${client.name}`,
+          description: rcbcLineDescription(billingType, client.name),
           quantity: client.employeeCount,
           unitPrice: client.ratePerEmployee,
           serviceFee: client.amount,
@@ -220,17 +235,12 @@ export async function generateRcbcInvoice(monthStr: string, userId: string): Pro
     },
   });
 
-  // Update company's next invoice number
   await prisma.company.update({
     where: { id: company.id },
-    data: {
-      nextInvoiceNo: {
-        increment: 1,
-      },
-    },
+    data: { nextInvoiceNo: { increment: 1 } },
   });
 
-  // Audit log - only create if user exists
+  // Audit log - only if the user exists
   try {
     const userExists = await prisma.user.findUnique({
       where: { id: userId },
@@ -246,6 +256,7 @@ export async function generateRcbcInvoice(monthStr: string, userId: string): Pro
           entityId: invoice.id,
           details: {
             month: monthStr,
+            billingType,
             totalClients: summary.totalClients,
             netAmount: summary.netAmount,
           },
@@ -256,12 +267,11 @@ export async function generateRcbcInvoice(monthStr: string, userId: string): Pro
     console.warn('Failed to create audit log:', auditError);
   }
 
-  // Create notification
   await prisma.notification.create({
     data: {
       type: 'INVOICE_PENDING',
-      title: 'RCBC Consolidated Invoice Created',
-      message: `Invoice ${billingNo} for ${summary.monthLabel} is pending approval. Total: ${summary.netAmount.toLocaleString('en-PH', { style: 'currency', currency: 'PHP' })}`,
+      title: `RCBC ${typeLabel} Invoice Created`,
+      message: `Invoice ${billingNo} (${typeLabel}) for ${summary.monthLabel} is pending approval. Total: ${summary.netAmount.toLocaleString('en-PH', { style: 'currency', currency: 'PHP' })}`,
       link: `/dashboard/pending`,
       entityType: 'Invoice',
       entityId: invoice.id,

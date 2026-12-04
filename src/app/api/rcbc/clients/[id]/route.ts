@@ -78,18 +78,19 @@ export async function PATCH(
       const newMonthDate = new Date(body.month + '-01');
       const newName = body.name !== undefined ? body.name : existingClient.name;
 
-      // Check if new name+month combination already exists (excluding current record)
+      // The roster a row belongs to never changes on edit; uniqueness is per roster.
       const duplicate = await prisma.rcbcEndClient.findFirst({
         where: {
           name: newName,
           month: newMonthDate,
+          billingType: existingClient.billingType,
           id: { not: id },
         },
       });
 
       if (duplicate) {
         return NextResponse.json(
-          { error: `Client "${newName}" already exists for this month` },
+          { error: `Client "${newName}" already exists on this roster for this month` },
           { status: 409 }
         );
       }

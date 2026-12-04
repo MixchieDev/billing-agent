@@ -330,3 +330,47 @@ from then on carry the bank's name; invoices already issued are unchanged.
 
 Rollback: Postgres cannot drop an enum value. Set any partner using it back to
 `DIRECT` and leave the value in place; it is harmless unused.
+
+---
+
+# Migration 009 — two RCBC rosters (Payroll Service / Payroll Subscription)
+
+RCBC now has two rosters that are uploaded separately and invoiced separately
+every month, both billed headcount × rate. Adds the enum `RcbcBillingType`,
+the column `RcbcEndClient.billingType` (default `PAYROLL_SERVICE`, which is what
+every existing row was), the column `Invoice.rcbcBillingType` (left NULL on
+invoices already issued; the code reads NULL as Payroll Service), and widens
+the roster's unique key from (name, month) to (name, month, billingType) so a
+client may sit on both rosters in the same month.
+
+No data changes. Existing rows, invoices and the monthly routine are unaffected;
+the Payroll Service roster is exactly what the page showed before.
+
+**Run before deploying the code.** The RCBC page filters on the new column.
+
+```bash
+psql "$DIRECT_URL" -f prisma/migrations-manual/009-rcbc-billing-types.sql
+DATABASE_URL="$DIRECT_URL" npx tsx prisma/migrations-manual/check-migration.ts
+```
+
+The check now also confirms the old index `RcbcEndClient_name_month_key` is
+gone and the new three-column one is present. If it reports the old index
+still present, the two rosters would collide on insert — re-run the file.
+
+No psql? Paste the file into the Supabase SQL editor. No `prisma db push`
+needed.
+
+Afterwards, on RCBC Management: the roster switch at the top of the page picks
+Payroll Service or Payroll Subscription. Import the subscription file with the
+switch on Payroll Subscription; Generate Invoice runs once per roster per month.
+
+Rollback (loses nothing that existed before 009):
+
+```sql
+DROP INDEX IF EXISTS "RcbcEndClient_name_month_billingType_key";
+DELETE FROM "RcbcEndClient" WHERE "billingType" = 'PAYROLL_SUBSCRIPTION';
+ALTER TABLE "RcbcEndClient" DROP COLUMN IF EXISTS "billingType";
+ALTER TABLE "Invoice" DROP COLUMN IF EXISTS "rcbcBillingType";
+CREATE UNIQUE INDEX IF NOT EXISTS "RcbcEndClient_name_month_key" ON "RcbcEndClient" ("name", "month");
+DROP TYPE IF EXISTS "RcbcBillingType";
+```

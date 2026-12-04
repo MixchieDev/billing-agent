@@ -1,10 +1,12 @@
 /**
- * RcbcEndClient has @@unique([name, month]), so an import file that repeats a
- * client for the same month would put two conflicting writes in one
- * transaction and fail the ENTIRE import (regression: a 178-row September
+ * RcbcEndClient has @@unique([name, month, billingType]), so an import file
+ * that repeats a client for the same month would put two conflicting writes in
+ * one transaction and fail the ENTIRE import (regression: a 178-row September
  * file failed because "Hopewell Sales" appeared on lines 136 and 178).
  *
- * The route collapses in-file duplicates before writing — last row wins.
+ * The route collapses in-file duplicates before writing — last row wins. One
+ * file always feeds one roster, so the key inside a file is still name+month;
+ * the same client on the other roster's file is a different row by design.
  */
 
 interface Row { name: string; month: Date; employeeCount: number }
