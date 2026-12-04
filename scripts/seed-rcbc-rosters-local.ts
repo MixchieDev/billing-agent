@@ -16,13 +16,14 @@ const prisma = new PrismaClient();
 
 // Stored the way the app stores it: UTC midnight on the 1st (`new Date('2026-11-01')`).
 const MONTH = new Date('2026-11-01'); // November 2026
-const service = [
+// Subscription is the original (big) roster; Service is the new one.
+const subscription = [
   ['Hopewell Sales Corp (test)', 68],
   ['Blue Harbor Logistics (test)', 120],
   ['Northfield Dental (test)', 14],
   ['Cebu Grain Traders (test)', 42],
 ] as const;
-const subscription = [
+const service = [
   ['Hopewell Sales Corp (test)', 68], // same client on both rosters, on purpose
   ['Maple Street Bakery (test)', 9],
   ['Pioneer Tech Services (test)', 33],

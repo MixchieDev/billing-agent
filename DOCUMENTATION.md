@@ -353,8 +353,10 @@ invoices** are billed by **headcount** across many **end‑clients**. There are 
 each with its own upload and its own invoice every month, so a month normally ends with
 **two RCBC invoices**:
 
-- **Payroll Service** (`PAYROLL_SERVICE`) — the original roster.
-- **Payroll Subscription** (`PAYROLL_SUBSCRIPTION`) — added December 2026.
+- **Payroll Subscription** (`PAYROLL_SUBSCRIPTION`) — the original roster; every row and
+  invoice from before December 2026 belongs to it, and it is what a request that names no
+  roster means.
+- **Payroll Service** (`PAYROLL_SERVICE`) — added empty in December 2026.
 
 Both use the same fee rule (`employeeCount × ratePerEmployee`) and the same tax treatment.
 The **roster switch** at the top of RCBC Management decides which roster every control on the
@@ -375,7 +377,7 @@ page acts on: the list, Import CSV, Add Client, Delete All and Generate Invoice.
   in the invoice **remarks** ("Consolidated Payroll Subscription billing for N RCBC
   end‑clients"). The invoice then flows through the normal approve → send → paid lifecycle.
   A roster's invoice never blocks the other roster's.
-  Invoices issued before the split carry no `rcbcBillingType` and count as Payroll Service.
+  Invoices issued before the split were stamped Payroll Subscription by migration 010.
 
 Monthly routine, once per roster: switch roster → upload → check the summary → generate →
 approve → send.

@@ -337,9 +337,9 @@ Rollback: Postgres cannot drop an enum value. Set any partner using it back to
 
 RCBC now has two rosters that are uploaded separately and invoiced separately
 every month, both billed headcount × rate. Adds the enum `RcbcBillingType`,
-the column `RcbcEndClient.billingType` (default `PAYROLL_SERVICE`, which is what
-every existing row was), the column `Invoice.rcbcBillingType` (left NULL on
-invoices already issued; the code reads NULL as Payroll Service), and widens
+the column `RcbcEndClient.billingType` (default `PAYROLL_SERVICE` — **wrong, see
+migration 010**: the existing roster is Payroll Subscription), the column
+`Invoice.rcbcBillingType` (left NULL on invoices already issued), and widens
 the roster's unique key from (name, month) to (name, month, billingType) so a
 client may sit on both rosters in the same month.
 
@@ -374,3 +374,30 @@ ALTER TABLE "Invoice" DROP COLUMN IF EXISTS "rcbcBillingType";
 CREATE UNIQUE INDEX IF NOT EXISTS "RcbcEndClient_name_month_key" ON "RcbcEndClient" ("name", "month");
 DROP TYPE IF EXISTS "RcbcBillingType";
 ```
+
+---
+
+# Migration 010 — the original RCBC roster is Payroll SUBSCRIPTION
+
+Migration 009 labelled every pre-existing roster row and every earlier RCBC
+invoice as `PAYROLL_SERVICE`. That name was wrong: the roster the team had been
+uploading all along is **Payroll Subscription**, and **Payroll Service** is the
+new, empty one. This migration moves the labels (roster rows, the ten untyped
+invoices, and the column default) and changes nothing else. It is reversible
+by swapping the two values back.
+
+Verified before writing: no Payroll Subscription rows existed yet, so the
+update cannot collide on the roster's unique key.
+
+**Run before merging the matching code** (the code's "missing type" default and
+the untyped-invoice rule both move to Payroll Subscription). Either order is
+safe — nothing errors — but until both are done the page opens on an empty
+roster and the data sits under the other tab.
+
+```bash
+psql "$DIRECT_URL" -f prisma/migrations-manual/010-rcbc-original-roster-is-subscription.sql
+DATABASE_URL="$DIRECT_URL" npx tsx prisma/migrations-manual/check-migration.ts
+```
+
+Expected: `UPDATE 1592` (or however many roster rows exist), `UPDATE 10`,
+`ALTER TABLE`, then READY with `rcbc rosters: PAYROLL_SUBSCRIPTION=1592`.

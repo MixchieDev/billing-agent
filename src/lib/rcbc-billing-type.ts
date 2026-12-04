@@ -2,12 +2,14 @@
  * The two RCBC rosters. Both are billed the same way — headcount × rate per
  * employee, consolidated into one invoice to RCBC per month — but they are
  * uploaded separately and invoiced separately, so a month normally ends with
- * two RCBC invoices. PAYROLL_SERVICE is the roster that existed before the
- * split; rows and invoices from before then carry no type and are read as it.
+ * two RCBC invoices. PAYROLL_SUBSCRIPTION is the roster that existed before
+ * the split (every row and invoice from before then belongs to it);
+ * PAYROLL_SERVICE was added empty in December 2026.
  */
-export const RCBC_BILLING_TYPES = ['PAYROLL_SERVICE', 'PAYROLL_SUBSCRIPTION'] as const;
+export const RCBC_BILLING_TYPES = ['PAYROLL_SUBSCRIPTION', 'PAYROLL_SERVICE'] as const;
 export type RcbcBillingTypeCode = (typeof RCBC_BILLING_TYPES)[number];
-export const DEFAULT_RCBC_BILLING_TYPE: RcbcBillingTypeCode = 'PAYROLL_SERVICE';
+/** The original roster: what a request means when it names no roster at all. */
+export const DEFAULT_RCBC_BILLING_TYPE: RcbcBillingTypeCode = 'PAYROLL_SUBSCRIPTION';
 
 export function isRcbcBillingType(v: unknown): v is RcbcBillingTypeCode {
   return typeof v === 'string' && (RCBC_BILLING_TYPES as readonly string[]).includes(v);
@@ -44,10 +46,11 @@ export function rcbcLineDescription(_t: RcbcBillingTypeCode, clientName: string)
 
 /**
  * The invoice-side filter for "has this roster already been invoiced this
- * month?". Invoices issued before the split have no type and were all Payroll
- * Service, so that roster must match NULL as well as its own value.
+ * month?". Migration 010 stamps every pre-split invoice with the original
+ * roster, but an untyped invoice is still read as that roster, never as the
+ * new one, so the new roster's first invoice is never blocked by history.
  */
 export function rcbcInvoiceTypeWhere(t: RcbcBillingTypeCode): { OR: { rcbcBillingType: RcbcBillingTypeCode | null }[] } | { rcbcBillingType: RcbcBillingTypeCode } {
-  if (t === 'PAYROLL_SERVICE') return { OR: [{ rcbcBillingType: null }, { rcbcBillingType: 'PAYROLL_SERVICE' }] };
+  if (t === DEFAULT_RCBC_BILLING_TYPE) return { OR: [{ rcbcBillingType: null }, { rcbcBillingType: t }] };
   return { rcbcBillingType: t };
 }
