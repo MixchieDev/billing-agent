@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { isRcbcBillingType, parseRcbcBillingType } from '@/lib/rcbc-billing-type';
 
-// GET - List all RCBC end-clients
+// GET - List RCBC end-clients. ?type= narrows to one roster; omitted lists both.
 export async function GET(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
@@ -13,9 +14,16 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const monthStr = searchParams.get('month'); // Format: YYYY-MM
+    const typeParam = searchParams.get('type');
 
     // Build where clause
     const whereClause: any = {};
+    if (typeParam) {
+      if (!isRcbcBillingType(typeParam)) {
+        return NextResponse.json({ error: 'Unknown RCBC billing type' }, { status: 400 });
+      }
+      whereClause.billingType = typeParam;
+    }
 
     if (monthStr) {
       // Parse YYYY-MM to Date range
@@ -73,22 +81,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const billingType = parseRcbcBillingType(body.billingType);
+    if (!billingType) {
+      return NextResponse.json({ error: 'Unknown RCBC billing type' }, { status: 400 });
+    }
+
     // Parse month from YYYY-MM format
     const monthDate = new Date(body.month + '-01');
 
-    // Check if client already exists for this month
+    // A client appears at most once per roster per month
     const existingClient = await prisma.rcbcEndClient.findUnique({
       where: {
-        name_month: {
+        name_month_billingType: {
           name: body.name,
           month: monthDate,
+          billingType,
         },
       },
     });
 
     if (existingClient) {
       return NextResponse.json(
-        { error: `Client "${body.name}" already exists for this month` },
+        { error: `Client "${body.name}" already exists on this roster for this month` },
         { status: 409 }
       );
     }
@@ -100,6 +114,7 @@ export async function POST(request: NextRequest) {
         ratePerEmployee: parseFloat(body.ratePerEmployee),
         month: monthDate,
         isActive: body.isActive ?? true,
+        billingType,
       },
     });
 
@@ -113,6 +128,7 @@ export async function POST(request: NextRequest) {
         details: {
           clientName: client.name,
           month: body.month,
+          billingType,
         },
       },
     });
@@ -130,7 +146,8 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// DELETE - Bulk delete RCBC clients for a month
+// DELETE - Bulk delete one roster's RCBC clients for a month.
+// ?type= picks the roster; omitted means Payroll Service, never both.
 export async function DELETE(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
@@ -153,37 +170,31 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    const billingType = parseRcbcBillingType(searchParams.get('type'));
+    if (!billingType) {
+      return NextResponse.json({ error: 'Unknown RCBC billing type' }, { status: 400 });
+    }
+
     // Parse YYYY-MM to Date range
     const [year, month] = monthStr.split('-').map(Number);
     const startOfMonth = new Date(year, month - 1, 1);
     const endOfMonth = new Date(year, month, 0, 23, 59, 59);
 
-    // Count clients to be deleted
-    const count = await prisma.rcbcEndClient.count({
-      where: {
-        month: {
-          gte: startOfMonth,
-          lte: endOfMonth,
-        },
-      },
-    });
+    const where = {
+      month: { gte: startOfMonth, lte: endOfMonth },
+      billingType,
+    };
+
+    const count = await prisma.rcbcEndClient.count({ where });
 
     if (count === 0) {
       return NextResponse.json(
-        { error: 'No clients found for this month' },
+        { error: 'No clients found on this roster for this month' },
         { status: 404 }
       );
     }
 
-    // Delete all clients for this month
-    const result = await prisma.rcbcEndClient.deleteMany({
-      where: {
-        month: {
-          gte: startOfMonth,
-          lte: endOfMonth,
-        },
-      },
-    });
+    const result = await prisma.rcbcEndClient.deleteMany({ where });
 
     // Audit log - only create if user exists
     try {
@@ -201,6 +212,7 @@ export async function DELETE(request: NextRequest) {
             entityId: 'bulk',
             details: {
               month: monthStr,
+              billingType,
               deletedCount: result.count,
             },
           },

@@ -348,21 +348,35 @@ immediately). Only **ACTIVE** rules are picked up by the cron.
 
 ## 10. The RCBC consolidated module
 
-For the **RCBC** (Rizal Commercial Banking Corporation) arrangement, one **consolidated
-invoice per month** is billed by **headcount** across many **end‑clients**.
+For the **RCBC** (Rizal Commercial Banking Corporation) arrangement, **consolidated
+invoices** are billed by **headcount** across many **end‑clients**. There are **two rosters**,
+each with its own upload and its own invoice every month, so a month normally ends with
+**two RCBC invoices**:
+
+- **Payroll Service** (`PAYROLL_SERVICE`) — the original roster.
+- **Payroll Subscription** (`PAYROLL_SUBSCRIPTION`) — added December 2026.
+
+Both use the same fee rule (`employeeCount × ratePerEmployee`) and the same tax treatment.
+The **roster switch** at the top of RCBC Management decides which roster every control on the
+page acts on: the list, Import CSV, Add Client, Delete All and Generate Invoice.
 
 - **Roster (`RcbcEndClient`):** `name`, `employeeCount`, `ratePerEmployee`, `month`
-  (stored `YYYY‑MM‑01`), `isActive`. Maintain it on **RCBC → Master Data** (Create Client, or
-  **CSV Import** — columns `name, employeeCount, ratePerEmployee, month[, isActive]`, upserted
-  by `name+month`).
+  (stored `YYYY‑MM‑01`), `isActive`, `billingType`. Maintain it on **RCBC → Master Data**
+  (Create Client, or **CSV Import** — columns `name, employeeCount, ratePerEmployee, month[,
+  isActive]`, the same file layout for both rosters, upserted by `name+month+billingType`).
+  A client may appear on both rosters in the same month.
 - **Summary:** **RCBC → Billing Summary** aggregates the month — total clients, total
   employees, and the service fee / VAT / gross / withholding / **net** roll‑up (each end‑client
   contributes `employeeCount × ratePerEmployee`).
-- **Generate:** **Generate Invoice** (`POST /api/rcbc/generate-invoice`) creates a single
-  invoice for the month with **one line item per end‑client**, which then flows through the
-  normal approve → send → paid lifecycle.
+- **Generate:** **Generate Invoice** (`POST /api/rcbc/generate-invoice`, body `{month, type}`)
+  creates one invoice **per roster per month** with **one line item per end‑client**
+  ("Payroll Service - Client" / "Payroll Subscription - Client"), stamped
+  `productType = PAYROLL` and `rcbcBillingType`, which then flows through the normal
+  approve → send → paid lifecycle. A roster's invoice never blocks the other roster's.
+  Invoices issued before the split carry no `rcbcBillingType` and count as Payroll Service.
 
-Monthly routine: update the roster → check the summary → generate → approve → send.
+Monthly routine, once per roster: switch roster → upload → check the summary → generate →
+approve → send.
 
 ---
 

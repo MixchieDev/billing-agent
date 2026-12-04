@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { parseRcbcClientsCSV, generateRcbcClientsTemplate } from '@/lib/csv-parser';
+import { parseRcbcBillingType, rcbcBillingTypeLabel } from '@/lib/rcbc-billing-type';
 
 // GET - Download template
 export async function GET() {
@@ -35,6 +36,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
     }
 
+    // One file feeds one roster. The same columns serve both; the roster is
+    // chosen on the page, not in the file, so a Payroll Subscription upload
+    // can never land on the Payroll Service roster by a typo in a cell.
+    const billingType = parseRcbcBillingType(formData.get('billingType'));
+    if (!billingType) {
+      return NextResponse.json({ error: 'Unknown RCBC billing type' }, { status: 400 });
+    }
+
     const csvContent = await file.text();
     const parseResult = parseRcbcClientsCSV(csvContent);
 
@@ -46,7 +55,8 @@ export async function POST(request: NextRequest) {
     }
 
     // ==================== COLLAPSE IN-FILE DUPLICATES ====================
-    // A client can only appear once per month (RcbcEndClient @@unique([name, month])).
+    // A client can only appear once per roster per month
+    // (RcbcEndClient @@unique([name, month, billingType])); this file is one roster.
     // Spreadsheets often repeat a client, which would put two conflicting writes
     // in one transaction and fail the whole import. Collapse them here —
     // last row wins — and report what was merged.
@@ -64,7 +74,7 @@ export async function POST(request: NextRequest) {
     const uniqueMonths = [...new Set(rowsToImport.map(r => r.month.toISOString()))];
 
     const existingClients = await prisma.rcbcEndClient.findMany({
-      where: { month: { in: uniqueMonths.map(m => new Date(m)) } },
+      where: { month: { in: uniqueMonths.map(m => new Date(m)) }, billingType },
       select: { id: true, name: true, month: true },
     });
 
@@ -92,6 +102,7 @@ export async function POST(request: NextRequest) {
         ratePerEmployee: row.ratePerEmployee,
         month: row.month,
         isActive: row.isActive,
+        billingType,
       };
 
       const key = `${row.name}::${row.month.toISOString()}`;
@@ -102,7 +113,7 @@ export async function POST(request: NextRequest) {
       // this write can't blow up the transaction.
       transactionOps.push(
         prisma.rcbcEndClient.upsert({
-          where: { name_month: { name: row.name, month: row.month } },
+          where: { name_month_billingType: { name: row.name, month: row.month, billingType } },
           update: clientData,
           create: clientData,
         })
@@ -118,7 +129,7 @@ export async function POST(request: NextRequest) {
         // Surface a usable reason. `error` is the field the import modal reads.
         const detail =
           error?.code === 'P2002'
-            ? 'Two rows target the same client and month. Remove the duplicate row and try again.'
+            ? 'Two rows target the same client, month and roster. Remove the duplicate row and try again.'
             : error?.message || 'Unknown database error';
         return NextResponse.json({
           success: false,
@@ -139,6 +150,7 @@ export async function POST(request: NextRequest) {
         entityId: 'bulk',
         details: {
           fileName: file.name,
+          billingType,
           totalRows: parseResult.totalRows,
           created: results.created,
           updated: results.updated,
@@ -155,7 +167,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Import completed: ${results.created} created, ${results.updated} updated, ${results.skipped} skipped${duplicateNote}`,
+      message: `${rcbcBillingTypeLabel(billingType)} import completed: ${results.created} created, ${results.updated} updated, ${results.skipped} skipped${duplicateNote}`,
       results,
       duplicatesMerged: [...duplicateNames],
       parseErrors: parseResult.errors,

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { X, Loader2, Save } from 'lucide-react';
+import { rcbcBillingTypeLabel, type RcbcBillingTypeCode } from '@/lib/rcbc-billing-type';
 
 interface RcbcClient {
   id: string;
@@ -10,6 +11,7 @@ interface RcbcClient {
   ratePerEmployee: number;
   month: string;
   isActive: boolean;
+  billingType?: string;
 }
 
 interface RcbcClientFormModalProps {
@@ -18,6 +20,8 @@ interface RcbcClientFormModalProps {
   onSave: () => void;
   client?: RcbcClient | null;
   defaultMonth?: string;
+  /** The roster a new client is added to; an existing client keeps its own. */
+  billingType: RcbcBillingTypeCode;
 }
 
 export function RcbcClientFormModal({
@@ -26,7 +30,9 @@ export function RcbcClientFormModal({
   onSave,
   client,
   defaultMonth,
+  billingType,
 }: RcbcClientFormModalProps) {
+  const rosterLabel = rcbcBillingTypeLabel(client?.billingType ?? billingType);
   const isEditing = !!client;
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +101,7 @@ export function RcbcClientFormModal({
           ratePerEmployee: parseFloat(formData.ratePerEmployee),
           month: formData.month,
           isActive: formData.isActive,
+          ...(isEditing ? {} : { billingType }),
         }),
       });
 
@@ -126,9 +133,12 @@ export function RcbcClientFormModal({
       <div className="relative bg-card rounded-lg shadow-xl max-w-md w-full mx-4">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b">
-          <h3 className="text-lg font-semibold text-foreground">
-            {isEditing ? 'Edit RCBC Client' : 'New RCBC Client'}
-          </h3>
+          <div>
+            <h3 className="text-lg font-semibold text-foreground">
+              {isEditing ? 'Edit RCBC Client' : 'New RCBC Client'}
+            </h3>
+            <p className="text-xs text-muted-foreground">{rosterLabel} roster</p>
+          </div>
           <button onClick={onClose} className="text-muted-foreground hover:text-muted-foreground">
             <X className="h-5 w-5" />
           </button>
