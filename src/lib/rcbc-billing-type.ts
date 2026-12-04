@@ -31,9 +31,15 @@ export function rcbcBillingTypeLabel(t: string): string {
   }
 }
 
-/** One invoice line per end-client; the prefix tells the two invoices apart on paper. */
-export function rcbcLineDescription(t: RcbcBillingTypeCode, clientName: string): string {
-  return `${rcbcBillingTypeLabel(t)} - ${clientName}`;
+/**
+ * One invoice line per end-client, worded exactly as before the split for
+ * both rosters. The PDF's description column is narrow and RCBC rosters run
+ * to ~180 clients, so a longer prefix would wrap most names onto two lines
+ * and add pages. Which roster an invoice is for is said once, in the remarks
+ * box, and recorded on the invoice itself (rcbcBillingType).
+ */
+export function rcbcLineDescription(_t: RcbcBillingTypeCode, clientName: string): string {
+  return `Payroll - ${clientName}`;
 }
 
 /**

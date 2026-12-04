@@ -370,9 +370,11 @@ page acts on: the list, Import CSV, Add Client, Delete All and Generate Invoice.
   contributes `employeeCount × ratePerEmployee`).
 - **Generate:** **Generate Invoice** (`POST /api/rcbc/generate-invoice`, body `{month, type}`)
   creates one invoice **per roster per month** with **one line item per end‑client**
-  ("Payroll Service - Client" / "Payroll Subscription - Client"), stamped
-  `productType = PAYROLL` and `rcbcBillingType`, which then flows through the normal
-  approve → send → paid lifecycle. A roster's invoice never blocks the other roster's.
+  ("Payroll - Client", the same short wording on both rosters so long names do not wrap on
+  the PDF), stamped `productType = PAYROLL` and `rcbcBillingType`. The roster is named once,
+  in the invoice **remarks** ("Consolidated Payroll Subscription billing for N RCBC
+  end‑clients"). The invoice then flows through the normal approve → send → paid lifecycle.
+  A roster's invoice never blocks the other roster's.
   Invoices issued before the split carry no `rcbcBillingType` and count as Payroll Service.
 
 Monthly routine, once per roster: switch roster → upload → check the summary → generate →

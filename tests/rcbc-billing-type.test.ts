@@ -40,9 +40,10 @@ describe('labels and line descriptions', () => {
     expect(RCBC_BILLING_TYPES).toHaveLength(2);
   });
 
-  it('prefixes each invoice line so the two invoices read differently on paper', () => {
-    expect(rcbcLineDescription('PAYROLL_SERVICE', 'Hopewell Sales')).toBe('Payroll Service - Hopewell Sales');
-    expect(rcbcLineDescription('PAYROLL_SUBSCRIPTION', 'Hopewell Sales')).toBe('Payroll Subscription - Hopewell Sales');
+  it('keeps the invoice line as short as it always was, on both rosters', () => {
+    // The PDF description column is narrow; a longer prefix wraps most names.
+    expect(rcbcLineDescription('PAYROLL_SERVICE', 'Hopewell Sales')).toBe('Payroll - Hopewell Sales');
+    expect(rcbcLineDescription('PAYROLL_SUBSCRIPTION', 'Hopewell Sales')).toBe('Payroll - Hopewell Sales');
   });
 });
 
