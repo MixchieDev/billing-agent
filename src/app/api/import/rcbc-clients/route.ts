@@ -44,12 +44,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unknown RCBC billing type' }, { status: 400 });
     }
 
+    // The month selected on the page, for files that carry no month column
+    // (RCBC's own bill summary). Template files with a month column keep it.
+    const monthField = String(formData.get('month') ?? '');
+    const defaultMonth = /^\d{4}-\d{2}$/.test(monthField) ? new Date(`${monthField}-01`) : null;
+
     const csvContent = await file.text();
-    const parseResult = parseRcbcClientsCSV(csvContent);
+    const parseResult = parseRcbcClientsCSV(csvContent, { defaultMonth });
 
     if (!parseResult.success && parseResult.data.length === 0) {
+      // Say what is wrong: the modal shows `error` and nothing else.
+      const why = parseResult.errors.slice(0, 3).map(e => (e.row ? `row ${e.row}: ${e.message}` : e.message)).join(' · ');
       return NextResponse.json(
-        { error: 'Failed to parse CSV', details: parseResult.errors },
+        { error: `Could not read the file. ${why}`, details: parseResult.errors },
         { status: 400 },
       );
     }

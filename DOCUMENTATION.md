@@ -364,8 +364,11 @@ page acts on: the list, Import CSV, Add Client, Delete All and Generate Invoice.
 
 - **Roster (`RcbcEndClient`):** `name`, `employeeCount`, `ratePerEmployee`, `month`
   (stored `YYYY‑MM‑01`), `isActive`, `billingType`. Maintain it on **RCBC → Master Data**
-  (Create Client, or **CSV Import** — columns `name, employeeCount, ratePerEmployee, month[,
-  isActive]`, the same file layout for both rosters, upserted by `name+month+billingType`).
+  (Create Client, or **CSV Import**, upserted by `name+month+billingType`). Two file layouts
+  are accepted, for either roster: the template (`name, employeeCount, ratePerEmployee,
+  month[, isActive]`) or **RCBC's own monthly bill summary** as it arrives (`Company Name,
+  No. of Employees, Net Amount, …`) — the rate is Net Amount ÷ employees (net of VAT, e.g.
+  ₱156.40 ÷ 1.12), the TOTAL row is ignored, and the month is the one selected on the page.
   A client may appear on both rosters in the same month.
 - **Summary:** **RCBC → Billing Summary** aggregates the month — total clients, total
   employees, and the service fee / VAT / gross / withholding / **net** roll‑up (each end‑client
