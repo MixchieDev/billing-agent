@@ -556,7 +556,7 @@ export function RcbcListPage() {
         }}
         importType="rcbc-clients"
         title={`Import ${typeLabel} Clients`}
-        extraFields={{ billingType }}
+        extraFields={{ billingType, month: selectedMonth }}
       />
       )}
 

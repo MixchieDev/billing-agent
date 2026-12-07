@@ -115,6 +115,15 @@ function parseNumber(value: string): number {
   return isNaN(num) ? 0 : num;
 }
 
+/**
+ * A client name as it should be stored: no leading/trailing spaces, no
+ * zero-width characters pasted in from a spreadsheet, inner runs of spaces
+ * collapsed. "Candon " and "Candon" are the same client on the unique key.
+ */
+export function cleanName(value: string): string {
+  return value.replace(/[​-‍﻿]/g, '').replace(/\s+/g, ' ').trim();
+}
+
 // Parse boolean
 function parseBoolean(value: string): boolean {
   if (!value) return true;
@@ -228,8 +237,35 @@ export function parseContractsCSV(csvContent: string): ParseResult<ContractCSVRo
   return result;
 }
 
-// Validate and parse RCBC End-Clients CSV
-export function parseRcbcClientsCSV(csvContent: string): ParseResult<RcbcClientCSVRow> {
+export interface RcbcParseOptions {
+  /**
+   * The month the file is for, used when the file carries no month column.
+   * RCBC's own bill summary names the month only in the file name, so the
+   * page passes the month selected on screen.
+   */
+  defaultMonth?: Date | null;
+}
+
+/** Which layout a header row belongs to, judged by the column names. */
+export function detectRcbcCsvLayout(headers: string[]): 'template' | 'rcbc-summary' | null {
+  const h = headers.map(x => x.toLowerCase().trim());
+  if (h.includes('name') && h.includes('employeecount') && h.includes('rateperemployee')) return 'template';
+  if (h.includes('company name') && (h.includes('no. of employees') || h.includes('employees')) &&
+      (h.includes('net amount') || h.includes('rate'))) return 'rcbc-summary';
+  return null;
+}
+
+/**
+ * Validate and parse an RCBC end-client CSV. Two layouts are accepted:
+ *
+ * 1. The app's template: name, employeeCount, ratePerEmployee, month[, isActive].
+ * 2. RCBC's monthly bill summary as it arrives: Count, Company Name,
+ *    No. of Employees, Net Amount, VAT, Withholding Tax (2%), Total, ...
+ *    The rate per employee is Net Amount ÷ employees (net of VAT), so each
+ *    line reproduces the summary's net amount to the centavo. The TOTAL row
+ *    and the Count column are ignored; the month comes from `defaultMonth`.
+ */
+export function parseRcbcClientsCSV(csvContent: string, options: RcbcParseOptions = {}): ParseResult<RcbcClientCSVRow> {
   const rows = parseCSV(csvContent);
   if (rows.length < 2) {
     return {
@@ -252,15 +288,22 @@ export function parseRcbcClientsCSV(csvContent: string): ParseResult<RcbcClientC
     skippedRows: 0,
   };
 
-  // Required columns
-  const requiredColumns = ['name', 'employeecount', 'rateperemployee', 'month'];
-  const missingColumns = requiredColumns.filter(col => !headers.includes(col));
-  if (missingColumns.length > 0) {
+  const layout = detectRcbcCsvLayout(headers);
+  if (!layout) {
     result.success = false;
     result.errors.push({
       row: 0,
-      message: `Missing required columns: ${missingColumns.join(', ')}`,
+      message:
+        'Unrecognised columns. Use the template (name, employeeCount, ratePerEmployee, month) ' +
+        "or RCBC's bill summary (Company Name, No. of Employees, Net Amount). " +
+        `Found: ${rows[0].join(', ')}`,
     });
+    return result;
+  }
+
+  if (layout === 'rcbc-summary' && !options.defaultMonth) {
+    result.success = false;
+    result.errors.push({ row: 0, message: 'This file has no month column; pick the billing month on the page first.' });
     return result;
   }
 
@@ -281,19 +324,47 @@ export function parseRcbcClientsCSV(csvContent: string): ParseResult<RcbcClientC
       continue;
     }
 
-    const getValue = (col: string): string => row[colIndex[col]] || '';
+    const getValue = (...cols: string[]): string => {
+      for (const c of cols) if (colIndex[c] !== undefined && row[colIndex[c]]) return row[colIndex[c]];
+      return '';
+    };
 
-    const name = getValue('name');
-    const employeeCount = parseInt(getValue('employeecount')) || 0;
-    const ratePerEmployee = parseNumber(getValue('rateperemployee'));
-    const monthStr = getValue('month');
-    const month = parseDate(monthStr);
+    let name: string;
+    let employeeCount: number;
+    let ratePerEmployee: number;
+    let month: Date | null;
+    let isActive = true;
+
+    if (layout === 'template') {
+      name = cleanName(getValue('name'));
+      // parseNumber, not parseInt: a spreadsheet exports 1,025 with the comma,
+      // and parseInt would read it as 1 (December 2026: South Asialink, 1,024 short).
+      employeeCount = Math.round(parseNumber(getValue('employeecount')));
+      ratePerEmployee = parseNumber(getValue('rateperemployee'));
+      const monthStr = getValue('month');
+      month = monthStr ? parseDate(monthStr) : (options.defaultMonth ?? null);
+      if (!month) rowErrors.push(`Invalid month format: ${monthStr}. Use YYYY-MM format.`);
+      isActive = parseBoolean(getValue('isactive'));
+    } else {
+      name = cleanName(getValue('company name'));
+      // The summary ends with a TOTAL row (no count, name "TOTAL:"); not a client.
+      if (!name || /^total:?$/i.test(name)) {
+        result.skippedRows++;
+        continue;
+      }
+      employeeCount = Math.round(parseNumber(getValue('no. of employees', 'employees')));
+      const rateCol = parseNumber(getValue('rate'));
+      const net = parseNumber(getValue('net amount'));
+      // Net of VAT per employee. Keep full precision so employees × rate
+      // reproduces the summary's net amount exactly (e.g. 156.40 / 1.12).
+      ratePerEmployee = rateCol > 0 ? rateCol : employeeCount > 0 ? net / employeeCount : 0;
+      month = options.defaultMonth!;
+    }
 
     // Validate required fields
     if (!name) rowErrors.push('Missing name');
-    if (employeeCount <= 0) rowErrors.push('Invalid employeeCount');
-    if (ratePerEmployee <= 0) rowErrors.push('Invalid ratePerEmployee');
-    if (!month) rowErrors.push(`Invalid month format: ${monthStr}. Use YYYY-MM format.`);
+    if (employeeCount <= 0) rowErrors.push('Invalid employee count');
+    if (ratePerEmployee <= 0) rowErrors.push('Invalid rate per employee');
 
     if (rowErrors.length > 0) {
       result.errors.push({ row: i + 1, message: rowErrors.join('; ') });
@@ -301,15 +372,7 @@ export function parseRcbcClientsCSV(csvContent: string): ParseResult<RcbcClientC
       continue;
     }
 
-    const clientRow: RcbcClientCSVRow = {
-      name,
-      employeeCount,
-      ratePerEmployee,
-      month: month!,
-      isActive: parseBoolean(getValue('isactive')),
-    };
-
-    result.data.push(clientRow);
+    result.data.push({ name, employeeCount, ratePerEmployee, month: month!, isActive });
     result.validRows++;
   }
 
